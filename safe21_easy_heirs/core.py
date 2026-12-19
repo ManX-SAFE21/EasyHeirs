@@ -80,7 +80,7 @@ ELECTRUM_DERIVATION = "m/0'"
 # dell'import, perché serve proprio a confrontarla con quella dichiarata dal
 # file su disco. scripts/build_release.py verifica che coincida con il
 # manifest a ogni build, così non può restare indietro per distrazione.
-RUNNING_VERSION = "2.0.0"
+RUNNING_VERSION = "2.0.1"
 
 
 PLUGIN_NAME = "safe21_easy_heirs"   # il campo "name" del manifest, come lo usa Electrum

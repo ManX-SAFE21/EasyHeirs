@@ -2842,9 +2842,15 @@ class Plugin(BasePlugin):
     Agganci usati, tutti idempotenti:
 
     * ``init_menubar``      avvio normale, con il plugin già abilitato
-    * ``init_qt``           abilitazione a caldo, finestre già aperte
     * ``load_wallet``       ulteriore rete di sicurezza
     * ``create_status_bar`` pulsante in basso a destra, sempre visibile
+
+    Non c'è un aggancio per l'abilitazione a caldo perché non serve:
+    abilitando il plugin Electrum chiama ``reload_windows()``, che chiude e
+    RICREA ogni finestra, quindi i tre hook qui sopra scattano di nuovo da
+    soli. (Prima c'era anche un hook ``init_qt``: Electrum non lo richiama
+    piu' da nessuna versione che supportiamo, verificato su 4.8.3, 4.8.4 e
+    4.9.0, quindi era codice morto.)
     """
 
     def __init__(self, parent, config, name):
@@ -2944,17 +2950,6 @@ class Plugin(BasePlugin):
               ).format(new=disk, old=core.RUNNING_VERSION))
 
     @hook
-    def init_qt(self, gui_object):
-        _logger.info("hook init_qt")
-        try:
-            for window in list(getattr(gui_object, "windows", []) or []):
-                self._wire(window)
-                self._ensure_status_button(window)
-                self._schedule_stale_check(window)
-        except Exception as e:
-            _logger.error(f"init_qt fallito: {e}")
-
-    @hook
     def init_menubar(self, window):
         _logger.info("hook init_menubar")
         self._wire(window)
@@ -3011,18 +3006,6 @@ class Plugin(BasePlugin):
         sb.addPermanentWidget(btn)
         self._buttons[key] = btn
         _logger.info("icona SAFE21 aggiunta alla barra di stato")
-
-    def _ensure_status_button(self, window):
-        """Aggancio a CALDO: su una finestra già aperta la barra di stato
-        esiste già, quindi aggiungiamo l'icona subito, senza aspettare che
-        Electrum ricrei la finestra. Così, appena si abilita il plugin, è
-        già utilizzabile senza riavviare Electrum. Idempotente."""
-        try:
-            sb = window.statusBar() if hasattr(window, "statusBar") else None
-            if sb is not None and not sb.findChildren(QWidget, TAG + ":button"):
-                self._add_status_button(sb)
-        except Exception as e:
-            _logger.error(f"aggancio barra di stato a caldo fallito: {e}")
 
     @hook
     def close_wallet(self, wallet):

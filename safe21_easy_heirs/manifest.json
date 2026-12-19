@@ -8,6 +8,6 @@
     ],
     "author": "SAFE21",
     "license": "MIT",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "min_electrum_version": "4.8.3"
 }

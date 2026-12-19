@@ -45,7 +45,16 @@ non deve credere a nessuno sulla parola. Il quadro completo dei rischi e' in
 
 ## Requisiti
 
-- Electrum Wallet **4.8.3 o successivo**. Su versioni più vecchie il plugin non si attiva e lo dice con un messaggio: è stato provato solo da Electrum 4.8.3 in poi, fino alla 4.8.4.
+- Electrum Wallet **4.8.3 o successivo**. Su versioni più vecchie il plugin non si attiva e lo dice con un messaggio: è stato provato da Electrum 4.8.3 in poi, fino alla **4.9.0**.
+
+  La 4.9.0 non ha richiesto modifiche: le parti di Electrum che il plugin
+  usa (generazione del seed, derivazione delle chiavi, lettura e scrittura
+  del wallet, agganci dell'interfaccia) sono rimaste identiche alla 4.8.4,
+  e dagli stessi seed di prova si ottengono gli stessi indirizzi.
+  Attenzione però a una cosa che riguarda Electrum, non questo plugin:
+  aprendo un wallet con la 4.9.0 il file viene aggiornato a un formato
+  nuovo, e la 4.8.4 non riesce più ad aprirlo. Prima del primo avvio con la
+  4.9.0 conviene farne una copia.
 
 ## Installazione
 
