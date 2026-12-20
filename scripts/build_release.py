@@ -136,6 +136,31 @@ def check_versions_agree(version: str) -> None:
             f"Version mismatch (VERSION says {version!r}): "
             + "; ".join(problems))
 
+    check_tested_electrum()
+
+
+def check_tested_electrum() -> None:
+    """manifest.json and qt.TESTED_ELECTRUM must name the same Electrum.
+
+    That number is what turns the status dot amber on an Electrum newer than
+    the one we actually tested on. It is written twice — once for Electrum
+    and humans to read in the manifest, once as a tuple the code compares —
+    so the build is the right place to catch the two drifting apart.
+    """
+    import re
+    mf = os.path.join(PKG_DIR, "manifest.json")
+    with open(mf, "r", encoding="utf-8") as fh:
+        in_manifest = json.load(fh).get("tested_electrum_version")
+    with open(os.path.join(PKG_DIR, "qt.py"), "r", encoding="utf-8") as fh:
+        m = re.search(r"^TESTED_ELECTRUM = \(([^)]+)\)", fh.read(), re.M)
+    in_code = None
+    if m:
+        in_code = ".".join(p.strip() for p in m.group(1).split(","))
+    if in_manifest != in_code:
+        raise SystemExit(
+            f"Tested-Electrum mismatch: manifest.json says {in_manifest!r}, "
+            f"qt.TESTED_ELECTRUM says {in_code!r}")
+
 
 def main() -> None:
     version = read_version()

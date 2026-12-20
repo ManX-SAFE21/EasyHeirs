@@ -30,6 +30,7 @@ semplici (dict, list, str, int), che non dipendono dall'API di Electrum.
 import hashlib
 import json
 import os
+import re
 import time
 import unicodedata
 
@@ -80,7 +81,123 @@ ELECTRUM_DERIVATION = "m/0'"
 # dell'import, perché serve proprio a confrontarla con quella dichiarata dal
 # file su disco. scripts/build_release.py verifica che coincida con il
 # manifest a ogni build, così non può restare indietro per distrazione.
-RUNNING_VERSION = "2.0.1"
+RUNNING_VERSION = "2.1.1"
+
+
+# Dove si va a prendere la versione più recente del plugin. Scritto qui e
+# mai letto da internet: il plugin NON si collega a nessuno. L'indirizzo
+# serve perche' lo apra l'utente, anche da un altro computer o dal telefono.
+# Lo stesso criterio di Schèi (la pagina del sito, non il file su GitHub):
+# lì ci sono il pulsante per scaricare e le istruzioni per verificare la
+# firma.
+SITE_TOOLS_TEXT = "safe21.io/strumenti"
+SITE_TOOLS_URL = "https://safe21.io/strumenti#easy-heirs"
+
+# I tre stati che il pallino puo' mostrare.
+COMPAT_OK = "ok"        # verde:   tutto nel provato
+COMPAT_WARN = "warn"    # arancio: funziona, ma c'è da sapere qualcosa
+COMPAT_STOP = "stop"    # rosso:   qui il plugin non lavora
+
+
+def version_tuple(text):
+    """"4.9.0" -> (4, 9, 0). None se non è un numero di versione.
+
+    Tiene solo le prime tre parti e scarta ciò che non è cifra ("4.9.0b1"
+    -> (4, 9, 0)): serve a confrontare, non a riprodurre la stringa.
+    """
+    if not text:
+        return None
+    parts = []
+    for chunk in str(text).split(".")[:3]:
+        # Solo le cifre INIZIALI: in "4.9.0b1" l'ultimo pezzo vale zero, non
+        # uno. Prendendo tutte le cifre, una versione di prova della 4.9.0
+        # sarebbe stata letta come 4.9.1, cioè più recente di quella finale.
+        m = re.match(r"\d+", chunk.strip())
+        if not m:
+            return None
+        parts.append(int(m.group()))
+    if not parts:
+        return None
+    return tuple(parts + [0] * (3 - len(parts)))
+
+
+def compat_state(*, electrum, minimum, tested, running=None, installed=None):
+    """Che cosa dire all'utente su versioni e compatibilita'.
+
+    Riceve dati già pronti (tuple di interi per Electrum, stringhe per il
+    plugin) e non va a cercarseli: così la regola si prova da sola, senza
+    Electrum installato.
+
+      ``electrum``  versione di Electrum in uso, o None se non si sa
+      ``minimum``   sotto questa il plugin non funziona per davvero
+      ``tested``    fin qui il plugin e' stato provato sul serio
+      ``running``   versione del plugin in esecuzione
+      ``installed`` versione del plugin presente su disco
+
+    Ritorna un dizionario con ``level`` (COMPAT_*), ``title`` (due parole per
+    il pallino) e ``detail`` (la frase che spiega e dice cosa fare).
+
+    L'ordine dei controlli non è casuale: prima ciò che impedisce di
+    lavorare, poi ciò che si risolve in dieci secondi (il riavvio), infine
+    ciò che è solo da sapere.
+    """
+    if electrum is not None and minimum and electrum < minimum:
+        return {
+            "level": COMPAT_STOP,
+            "title": "Plugin fermo",
+            "detail": ("Electrum {} è più vecchio del minimo richiesto "
+                       "({}): il plugin non può lavorare. Aggiorna "
+                       "Electrum.").format(_v(electrum), _v(minimum)),
+        }
+
+    if running and installed and running != installed:
+        return {
+            "level": COMPAT_WARN,
+            "title": "Riavvia Electrum",
+            "detail": ("Hai installato la versione {} del plugin, ma Electrum "
+                       "sta ancora usando la {}: i moduli già caricati "
+                       "restano in memoria finché il programma non viene "
+                       "chiuso. Chiudi e riapri Electrum."
+                       ).format(installed, running),
+        }
+
+    # Confronto su major.minor, come fa Àncòra: una correzione 4.9.1 non
+    # cambia nulla per noi, una 4.10 o una 5.0 sì.
+    if electrum is not None and tested and electrum[:2] > tuple(tested)[:2]:
+        return {
+            "level": COMPAT_WARN,
+            "title": "Non provato qui",
+            "detail": ("Electrum {} è più recente della versione fino a cui "
+                       "il plugin è stato provato ({}). Dovrebbe funzionare "
+                       "lo stesso, ma nessuno l'ha verificato: se vuoi, "
+                       "controlla se è uscita una versione più recente del "
+                       "plugin.").format(_v(electrum), _v(tested)),
+        }
+
+    if electrum is None:
+        return {
+            "level": COMPAT_WARN,
+            "title": "Versione sconosciuta",
+            "detail": ("Non riesco a leggere la versione di Electrum in uso, "
+                       "quindi non posso dire se è fra quelle provate."),
+        }
+
+    return {
+        "level": COMPAT_OK,
+        "title": "Tutto a posto",
+        "detail": ("Electrum {} rientra nelle versioni su cui il plugin è "
+                   "stato provato (dalla {} alla {})."
+                   ).format(_v(electrum), _v(minimum), _v(tested)),
+    }
+
+
+def _v(parts):
+    """(4, 9, 0) -> "4.9.0". Accetta anche una stringa già pronta."""
+    if parts is None:
+        return "?"
+    if isinstance(parts, str):
+        return parts
+    return ".".join(str(p) for p in parts)
 
 
 PLUGIN_NAME = "safe21_easy_heirs"   # il campo "name" del manifest, come lo usa Electrum

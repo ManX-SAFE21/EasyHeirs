@@ -15,6 +15,7 @@ ripiego sulla lettura diretta dallo zip.
 
 import base64
 import html
+import importlib
 import importlib.util
 import os
 import threading
@@ -53,7 +54,12 @@ def _load_sibling(mod_name):
     pkg = __name__.rsplit(".", 1)[0] if "." in __name__ else None
     if pkg:
         try:
-            import importlib
+            # Niente "import importlib" qui dentro: basterebbe a rendere il
+            # nome LOCALE a tutta la funzione, e più sotto — quando pkg è
+            # vuoto e quel ramo non viene eseguito -- importlib.util
+            # risulterebbe non assegnato. In Electrum il nome del modulo ha
+            # i punti e non si vedeva mai; caricando il file fuori da
+            # Electrum, per provarlo, saltava subito.
             return importlib.import_module(f"{pkg}.{mod_name}")
         except Exception:
             pass
@@ -2623,18 +2629,177 @@ class PaperReminderDialog(QDialog):
 # Versione minima di Electrum (titolare, 2026-11-07): provato solo su 4.8.3.
 MIN_ELECTRUM = (4, 8, 3)
 
+# Fin qui il plugin è stato provato DAVVERO (prove alla mano, non
+# ottimismo). Oltre questa, il pallino diventa arancio: non è un guasto, è
+# un "nessuno l'ha verificato". Va alzata a ogni versione provata su un
+# Electrum più nuovo; scripts/build_release.py controlla che coincida con
+# il manifest, così non può restare indietro per distrazione.
+TESTED_ELECTRUM = (4, 9, 0)
+
+# Colori del pallino. Verde e oro sono gli stessi di Schèi, così i due
+# prodotti si somigliano; l'arancio Bitcoin NON si usa qui, perché su
+# questa schermata è già il colore della scheda Paper wallet e un pallino
+# uguale sembrerebbe parlare di quella.
+COMPAT_COLORS = {
+    core.COMPAT_OK: "#8fbf3a",
+    core.COMPAT_WARN: "#d9b25a",
+    core.COMPAT_STOP: DANGER,
+}
+
 
 def _electrum_version():
-    """La versione di Electrum in uso come tupla di interi, o None."""
+    """La versione di Electrum in uso come tupla di interi, o None.
+
+    La lettura del numero sta in core, una volta sola: averne due copie
+    significa vederle divergere. Qui c'era la seconda, e sbagliava —
+    leggeva "4.9.0b1" come 4.9.1, cioè una versione di prova sembrava più
+    recente di quella definitiva.
+    """
     try:
         from electrum.version import ELECTRUM_VERSION
     except Exception:
         return None
-    nums = []
-    for part in str(ELECTRUM_VERSION).split(".")[:3]:
-        digits = "".join(ch for ch in part if ch.isdigit())
-        nums.append(int(digits) if digits else 0)
-    return tuple(nums + [0] * (3 - len(nums)))
+    return core.version_tuple(ELECTRUM_VERSION)
+
+
+def _compat_now():
+    """Lo stato da mostrare adesso: versioni lette qui, regola in core."""
+    try:
+        installed = core.installed_version()
+    except Exception as e:
+        _logger.info(f"versione installata non leggibile: {e}")
+        installed = None
+    return core.compat_state(
+        electrum=_electrum_version(),
+        minimum=MIN_ELECTRUM,
+        tested=TESTED_ELECTRUM,
+        running=core.RUNNING_VERSION,
+        installed=installed,
+    )
+
+
+class CompatBadge(QWidget):
+    """Pallino colorato + versione, in alto a destra. Si clicca e spiega.
+
+    Sta nella fascia d'intestazione, nello spazio a destra del titolo che
+    altrimenti resterebbe vuoto. Mostra a colpo d'occhio se si può lavorare
+    tranquilli; il perché sta un clic più in là, per non riempire di
+    numeri una schermata che deve restare semplice.
+    """
+
+    def __init__(self, parent=None):
+        QWidget.__init__(self, parent)
+        self.state = _compat_now()
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(_("Versioni e compatibilità. Clicca per i dettagli."))
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+
+        dot = QLabel()
+        dot.setFixedSize(12, 12)
+        colore = COMPAT_COLORS.get(self.state["level"], MUTED)
+        dot.setStyleSheet(f"background:{colore}; border-radius:6px;")
+        row.addWidget(dot, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        col = QVBoxLayout()
+        col.setSpacing(0)
+        nome = QLabel(_("Easy Heirs {}").format(core.RUNNING_VERSION))
+        nome.setStyleSheet(f"color:{INK}; font-size:12px; font-weight:600;")
+        col.addWidget(nome)
+        ver = _electrum_version()
+        sotto = QLabel(_("Electrum {} \u00b7 {}").format(
+            core._v(ver) if ver else "?", self.state["title"]))
+        sotto.setStyleSheet(f"color:{MUTED}; font-size:11px;")
+        col.addWidget(sotto)
+        row.addLayout(col)
+
+    def mousePressEvent(self, ev):
+        CompatDialog(self, self.state).exec()
+
+
+class CompatDialog(QDialog):
+    """I numeri per esteso, che cosa significano e dove prendere il plugin."""
+
+    def __init__(self, parent, state):
+        QDialog.__init__(self, parent)
+        self.setWindowTitle(_("Versioni e compatibilità"))
+        self.setWindowIcon(_safe21_icon())
+        self.setMinimumWidth(520)
+        v = QVBoxLayout(self)
+        v.setContentsMargins(18, 16, 18, 14)
+        v.setSpacing(12)
+
+        ver = _electrum_version()
+        righe = [
+            (_("Easy Heirs"), core.RUNNING_VERSION),
+            (_("Electrum in uso"), core._v(ver) if ver else _("sconosciuta")),
+            (_("Electrum minimo richiesto"), core._v(MIN_ELECTRUM)),
+            (_("Electrum provato fino a"), core._v(TESTED_ELECTRUM)),
+        ]
+        griglia = QGridLayout()
+        griglia.setHorizontalSpacing(18)
+        griglia.setVerticalSpacing(4)
+        for i, (etichetta, valore) in enumerate(righe):
+            a = QLabel(etichetta)
+            a.setStyleSheet(f"color:{MUTED}; font-size:12px;")
+            b = QLabel(valore)
+            b.setStyleSheet(f"color:{INK}; font-size:12px; font-weight:600;")
+            griglia.addWidget(a, i, 0)
+            griglia.addWidget(b, i, 1)
+        griglia.setColumnStretch(2, 1)
+        v.addLayout(griglia)
+
+        colore = COMPAT_COLORS.get(state["level"], MUTED)
+        testa = QLabel("\u25cf  " + state["title"])
+        testa.setStyleSheet(
+            f"color:{colore}; font-size:13px; font-weight:700;")
+        v.addWidget(testa)
+        detta = QLabel(state["detail"])
+        detta.setWordWrap(True)
+        detta.setStyleSheet(f"color:{BODY}; font-size:12px;")
+        v.addWidget(detta)
+
+        # L'indirizzo: cliccabile, ma scritto anche in chiaro. Su una
+        # macchina scollegata il clic non fa nulla, mentre il testo si
+        # ricopia a mano su un telefono o su un altro computer.
+        box = QLabel(
+            _("Dove prendere la versione più recente del plugin:") +
+            f'<br><a href="{core.SITE_TOOLS_URL}" '
+            f'style="color:{TEAL_DARK};">{core.SITE_TOOLS_TEXT}</a>')
+        # Il formato va DICHIARATO: Electrum installa un filtro valido per
+        # tutta l'applicazione che, quando una QLabel sta per essere
+        # mostrata, se il formato è "automatico" lo forza a testo semplice
+        # (difesa contro le vulnerabilità del parser HTML). Senza questa
+        # riga, qui si leggeva il codice <a href=...> invece del
+        # collegamento.
+        box.setTextFormat(Qt.TextFormat.RichText)
+        box.setOpenExternalLinks(True)
+        box.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextBrowserInteraction)
+        box.setWordWrap(True)
+        box.setStyleSheet(
+            f"color:{BODY}; background:{TEAL_TINT}; border-radius:6px; "
+            "padding:9px; font-size:12px;")
+        v.addWidget(box)
+
+        nota = QLabel(_(
+            "Il plugin non si collega mai a internet: questo indirizzo è "
+            "qui perché lo apra tu, anche da un altro computer o dal "
+            "telefono."))
+        nota.setWordWrap(True)
+        nota.setStyleSheet(f"color:{MUTED}; font-size:11px;")
+        v.addWidget(nota)
+
+        riga = QHBoxLayout()
+        riga.addStretch(1)
+        chiudi = _primary_button(_("Chiudi"))
+        chiudi.setDefault(True)
+        chiudi.clicked.connect(self.accept)
+        riga.addWidget(chiudi)
+        v.addLayout(riga)
+        _apply_style(self)
 
 
 # Nome che portano le nostre voci di menu e la nostra icona: serve a
@@ -2711,9 +2876,14 @@ class HomeDialog(QDialog):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
-        band, _right, _sub = _header_band(
+        band, right, _sub = _header_band(
             _("Easy Heirs di SAFE21"),
             _("Portafoglio {} \u00b7 cosa vuoi preparare?").format(self._wallet_name()))
+        # Nello spazio libero a destra del titolo: versione e stato.
+        try:
+            right.addWidget(CompatBadge(band))
+        except Exception as e:
+            _logger.info(f"pallino di stato non mostrato: {e}")
         outer.addWidget(band)
 
         body = QWidget()
@@ -2737,8 +2907,8 @@ class HomeDialog(QDialog):
         v.addLayout(cards, 1)
 
         foot = QHBoxLayout()
-        note = QLabel(_("Nessuna connessione a internet: tutto avviene su "
-                        "questo computer."))
+        note = QLabel(_("La generazione dei seed non usa internet: avviene "
+                        "su questo computer."))
         note.setStyleSheet(f"color:{MUTED}; font-size:12px;")
         foot.addWidget(note)
         foot.addStretch(1)
